@@ -1,0 +1,101 @@
+services:
+  api:
+    image: ${MEDITRACK_IMAGE:-ghcr.io/wajihuddin2580/meditrack-api}:${IMAGE_TAG:-latest}
+    container_name: meditrack-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: ${ConnectionStrings__DefaultConnection}
+      Database__AutoCreateSchema: ${Database__AutoCreateSchema:-true}
+      Database__SeedDemoData: ${Database__SeedDemoData:-false}
+      MEDITRACK_SEED_PASSWORD: ${MEDITRACK_SEED_PASSWORD:-}
+    networks:
+      - meditrack-net
+
+  # Optional local PostgreSQL container for offline testing or CI demos.
+  # Start with: docker compose --profile local-db up -d
+  # And set ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=meditrack;Username=meditrack;Password=<POSTGRES_PASSWORD>
+  db:
+    profiles: ["local-db"]
+    image: postgres:17-alpine
+    container_name: meditrack-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-meditrack}
+      POSTGRES_USER: ${POSTGRES_USER:-meditrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_pg}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meditrack} -d ${POSTGRES_DB:-meditrack}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - meditrack-net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: meditrack-cadvisor
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8081:8080"
+    networks:
+      - meditrack-net
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: meditrack-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - cadvisor
+    networks:
+      - meditrack-net
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: meditrack-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-ChangeMeGrafana123!}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - meditrack-net
+
+networks:
+  meditrack-net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  prometheus_data:
+  grafana_data:
