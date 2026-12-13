@@ -27,7 +27,7 @@ spec:
         fsGroup: 1654
       containers:
         - name: api
-          image: ghcr.io/wajihuddin2580/meditrack-api:latest
+          image: ghcr.io/wajihuddin2580/meditrack-api:ea0f9a1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
